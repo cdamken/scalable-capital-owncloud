@@ -251,14 +251,35 @@ def _run(argv: list[str] | None = None) -> int:
         try:
             wealth_detail = sc_api.wealth.fetch_all_detail(client)
             _write_json(data_dir / "wealth_detail.json", wealth_detail)
-            # Lightweight overview = detail without the heavy history arrays;
-            # the wealth list page (wealth.json) uses just id/name/value/status.
-            overview = [{
-                "portfolioId": w.get("portfolioId") or w.get("id"),
-                "name":        w.get("name"),
-                "status":      w.get("status"),
-                "currentValue": w.get("currentValue") or w.get("value"),
-            } for w in (wealth_detail or []) if isinstance(w, dict)]
+            # Lightweight overview = detail without the heavy history arrays.
+            # The ONLY consumer is IngestService (occ ingest), which reads
+            # id/name/valuation. The real sc-api detail nests these: the id is
+            # top-level, the name lives under personalizations (custom name) or
+            # portfolioSummary, the current value under realTimeValuation, and
+            # the funded/invested/cancelled flags under portfolioSummary. The
+            # old flat lookups (portfolioId/name/status/currentValue) matched
+            # none of those, so name/status/valuation came out null and ingest
+            # skipped every portfolio (empty id).
+            def _g(d, *keys):
+                for k in keys:
+                    v = (d or {}).get(k)
+                    if v is not None:
+                        return v
+                return None
+            overview = []
+            for w in (wealth_detail or []):
+                if not isinstance(w, dict):
+                    continue
+                summary = w.get("portfolioSummary") or {}
+                overview.append({
+                    "id":        w.get("id"),
+                    "name":      _g(w.get("personalizations") or {}, "name")
+                                 or _g(summary, "name"),
+                    "valuation": _g(w.get("realTimeValuation") or {}, "valuation"),
+                    "invested":  summary.get("invested"),
+                    "funded":    summary.get("funded"),
+                    "cancelled": summary.get("cancelled"),
+                })
             _write_json(data_dir / "wealth.json", overview)
         except (AttributeError, ApiError) as e:
             _log(f"wealth fetch skipped: {e}")

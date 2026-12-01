@@ -285,18 +285,42 @@ class ApiController extends Controller {
 		$wealth = is_array($detail) ? $detail : [];
 
 		$out = $this->_csvRow(['portfolio_id', 'name', 'status', 'value_eur', 'twr_pct', 'capital_invested_eur']);
-		// wealth_detail is typically a list of portfolios with .latestAllocation etc.
+		// sc-api's wealth detail nests its fields (confirmed against the live
+		// wealth_detail.json). The id is top-level; the name lives under
+		// personalizations (custom) or portfolioSummary; the current value under
+		// realTimeValuation.valuation; the funded/invested/cancelled flags under
+		// portfolioSummary; TWR is the last point of timeWeightedReturnHistory.
+		// The old flat paths (portfolioId / currentValue.value / twr.percentage)
+		// matched none of these, so value/twr came out blank. Mirror js/wealth.js.
 		$portfolios = is_array($wealth[0] ?? null) ? $wealth : [$wealth];
 		foreach ($portfolios as $p) {
 			if (!is_array($p)) continue;
-			$twr = $p['timeWeightedReturn']['percentage'] ?? $p['twr']['percentage'] ?? '';
+			$summary = is_array($p['portfolioSummary'] ?? null) ? $p['portfolioSummary'] : [];
+			if (!empty($summary['cancelled'])) {
+				$status = 'CANCELLED';
+			} elseif (!empty($summary['invested'])) {
+				$status = 'ACTIVE';
+			} elseif (!empty($summary['funded'])) {
+				$status = 'FUNDED';
+			} else {
+				$status = '';
+			}
+			$name = ($p['personalizations']['name'] ?? null)
+				?? ($summary['name'] ?? '');
+			$value = $p['realTimeValuation']['valuation'] ?? '';
+			// timeWeightedReturnHistory: [{date, timeWeightedReturn}] — take the last.
+			$twrHist = is_array($p['timeWeightedReturnHistory'] ?? null) ? $p['timeWeightedReturnHistory'] : [];
+			$twrLast = end($twrHist);
+			$twr = is_array($twrLast) ? ($twrLast['timeWeightedReturn'] ?? '') : '';
 			$out .= $this->_csvRow([
-				$p['portfolioId'] ?? $p['id'] ?? '',
-				$p['name'] ?? '',
-				$p['status'] ?? '',
-				$p['currentValue']['value'] ?? $p['value']['value'] ?? '',
+				$p['id'] ?? '',
+				$name,
+				$status,
+				$value,
 				$twr,
-				$p['totalInvested']['value'] ?? '',
+				// Capital invested isn't a scalar in the detail; it needs a
+				// transactions-based sum. Left blank until that calc lands.
+				'',
 			]);
 		}
 		return $this->_sendCsv('wealth.csv', $out);
