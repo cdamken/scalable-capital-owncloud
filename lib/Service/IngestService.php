@@ -159,10 +159,17 @@ class IngestService {
 			}
 			$val = $this->f($wp['valuation'] ?? null);
 			$wealthTotal += $val;
+			// Cancelled (closed) roboadvisor portfolios still ingest so their
+			// residual value and history show, but the name carries the marker
+			// so they don't read as active — same as js/wealth.js's label.
+			$name = (string) ($wp['name'] ?? 'Wealth');
+			if (!empty($wp['cancelled'])) {
+				$name .= ' — CANCELLED';
+			}
 			$wa = new Account();
 			$wa->setUserId($uid);
 			$wa->setAccountKey('wealth-' . substr($wid, 0, 48));
-			$wa->setName((string) ($wp['name'] ?? 'Wealth'));
+			$wa->setName($name);
 			$wa->setType('wealth');
 			$wa->setCurrency('EUR');
 			$wa->setCashAmount($this->num(0));
