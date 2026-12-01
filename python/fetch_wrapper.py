@@ -252,14 +252,17 @@ def _run(argv: list[str] | None = None) -> int:
             wealth_detail = sc_api.wealth.fetch_all_detail(client)
             _write_json(data_dir / "wealth_detail.json", wealth_detail)
             # Lightweight overview = detail without the heavy history arrays.
-            # The ONLY consumer is IngestService (occ ingest), which reads
-            # id/name/valuation. The real sc-api detail nests these: the id is
-            # top-level, the name lives under personalizations (custom name) or
-            # portfolioSummary, the current value under realTimeValuation, and
-            # the funded/invested/cancelled flags under portfolioSummary. The
-            # old flat lookups (portfolioId/name/status/currentValue) matched
-            # none of those, so name/status/valuation came out null and ingest
-            # skipped every portfolio (empty id).
+            # Consumers: IngestService (occ ingest) reads id/name/valuation;
+            # js/settings.js counts active portfolios via `w.invested`. The real
+            # sc-api detail nests these: the id is top-level, the name lives
+            # under personalizations (custom name) or portfolioSummary, the
+            # current value under realTimeValuation, and the funded/invested/
+            # cancelled flags under portfolioSummary. The old flat lookups
+            # (portfolioId/name/status/currentValue) matched none of those, so
+            # name/status/valuation came out null, ingest skipped every
+            # portfolio (empty id), and settings counted all as active
+            # (invested was undefined). Keep id/name/valuation/invested — all
+            # are consumed.
             def _g(d, *keys):
                 for k in keys:
                     v = (d or {}).get(k)
